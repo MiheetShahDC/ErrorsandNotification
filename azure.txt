@@ -1,0 +1,200 @@
+Phase 1: Creating the Function within Your App
+The Function App is like a container; now we need to put a specific "function" inside it.
+
+Navigate to your Function App: In the Azure Portal, find and click on PowerBIErrors.
+
+Create a New Function:
+
+In the left-hand navigation pane, under Functions, click on Functions.
+
+Click the Create button at the top. This will open a new pane to choose a template.
+
+What you're doing: You're telling Azure you want to add a new piece of code that can be triggered.
+
+Why you're doing it: This is where you'll host your Python script.
+
+Choose a Template:
+
+The portal will present a few options. Select HTTP trigger.
+
+What you're doing: You're choosing the type of event that will start your code.
+
+Why you're doing it: As we discussed, a Power BI webhook sends an HTTP request. 
+This template provides the correct entry point (a public URL) to receive that request.
+
+Configure the Function:
+
+Function name: Enter a name for your function, for example, RefreshChecker.
+
+Authorization level: Select Function.
+
+What you're doing: You're setting a security level for who can call your function.
+
+Why you're doing it: This is a crucial security step. 
+Selecting Function means that anyone trying to call your function's URL must include a special secret key. 
+This prevents unauthorized calls and ensures that only the Power BI service (or you) can trigger it.
+
+Click Create.
+
+You have now created an empty, secure HTTP-triggered function within your Function App.
+
+Phase 2: Deploying Your Python Code
+Now we will put the Python script into the function you just created.
+
+Navigate to the new function:
+
+From the left-hand menu, under Functions, click on RefreshChecker (or whatever you named it).
+
+Access the Code Editor:
+
+In the function's menu, click on Code + Test. This will open an in-browser code editor.
+
+You will see two files on the left: __init__.py and requirements.txt.
+
+Paste Your Python Code (__init__.py):
+
+Click on the __init__.py file. You'll see some template code.
+
+Delete all the existing code in the editor.
+
+Paste the complete, Azure Functions-compatible code I provided in the previous response into this file.
+
+What you're doing: You're replacing the default template with your custom logic.
+
+Why you're doing it: This is the heart of your project. 
+The main function in this file is the code that will execute every time the HTTP trigger fires.
+
+Click the Save button.
+
+Specify Dependencies (requirements.txt):
+
+Click on the requirements.txt file. This file tells Azure which Python libraries your code needs to run.
+
+Add the following lines to this file:
+
+msal
+requests
+semantic-model-errors
+What you're doing: You're telling Azure which external packages to install.
+
+Why you're doing it: Your code uses these libraries 
+(msal for authentication, requests for API calls, and semantic-model-errors for error parsing). 
+Azure's environment is clean by default, so it needs to know what to install before it can run your code.
+
+Click the Save button. Azure will now automatically install these packages for your function, which may take a few moments.
+
+Phase 3: Configuring the Environment Variables (Application Settings)
+This is the most critical security step. 
+You will provide your credentials without putting them directly in the code.
+
+Navigate to your Function App's configuration:
+
+In the left-hand menu, at the top level of your PowerBIErrors app, click on Configuration.
+
+Add Application Settings:
+
+Click on the + New application setting button.
+
+Add the following key-value pairs one by one, using your actual credentials:
+
+TENANT_ID: Your Azure AD Directory ID.
+
+CLIENT_ID: Your Azure AD Application ID.
+
+USERNAME: Your user principal name (e.g., user@yourdomain.onmicrosoft.com).
+
+PASSWORD: Your user password.
+
+DATASET_ID: The ID of the Power BI dataset you want to monitor.
+
+IS_MY_WORKSPACE: Set to true if the dataset is in "My Workspace", otherwise set to false.
+
+GROUP_ID: Only add this if IS_MY_WORKSPACE is false. It is the Workspace ID.
+
+What you're doing: You're creating environment variables for your function.
+
+Why you're doing it: This is the secure way to store secrets. 
+Your code accesses these values using os.environ.get(), so your credentials are never exposed in the code itself, 
+in source control, or in plain text files on the server.
+
+Click OK for each one, then click Save at the top of the Configuration pane to apply all changes.
+
+Phase 4: Getting the Trigger URL
+This is the address that Power BI will call.
+
+Go back to your function:
+
+In the left-hand menu, click on RefreshChecker.
+
+Click on Code + Test.
+
+Copy the Function URL:
+
+At the top of the editor, click the Get Function URL button.
+
+Make sure the Key dropdown is set to default (Function key).
+
+Click the Copy button next to the URL.
+
+What you're doing: You're getting the unique, secure address of your deployed code.
+
+Why you're doing it: You will need this exact URL in the next phase to tell Power BI where to send its webhook notification.
+
+Phase 5: Setting Up the Power BI Webhook
+This final step connects the two services. This must be done via a one-time API call. 
+You can use a separate Python script or a tool like Postman for this. Here's a Python script to do it.
+
+Create a new, temporary Python script on your local machine.
+
+Paste the following code, filling in the placeholder values:
+
+Python
+
+import requests
+import json
+
+# --- FILL IN THESE VALUES ---
+# The access token you get using your ROPC flow (or any other method)
+ACCESS_TOKEN = "YOUR_ACCESS_TOKEN" 
+
+# Your Azure Function URL with the key
+AZURE_FUNCTION_URL = "YOUR_AZURE_FUNCTION_URL"
+
+# The workspace/group ID (if applicable)
+GROUP_ID = "YOUR_GROUP_ID" # Set to None if in My Workspace
+
+# The dataset ID you are monitoring
+DATASET_ID = "YOUR_DATASET_ID" 
+
+# --- SCRIPT LOGIC ---
+headers = {
+    "Authorization": f"Bearer {ACCESS_TOKEN}",
+    "Content-Type": "application/json"
+}
+
+if GROUP_ID:
+    url = f"https://api.powerbi.com/v1.0/myorg/groups/{GROUP_ID}/subscriptions"
+else:
+    url = "https://api.powerbi.com/v1.0/myorg/subscriptions"
+
+payload = {
+    "event": "Microsoft.PowerBI.Dataset.RefreshCompleted",
+    "endpointUrl": AZURE_FUNCTION_URL,
+    "resourceId": DATASET_ID
+}
+
+print(f"Attempting to create webhook for dataset '{DATASET_ID}'...")
+try:
+    response = requests.post(url, headers=headers, data=json.dumps(payload))
+    response.raise_for_status()
+    print("Webhook created successfully!")
+    print("Response:", response.json())
+except requests.exceptions.HTTPError as e:
+    print(f"HTTP Error: {e.response.status_code} - {e.response.text}")
+except Exception as e:
+    print(f"An unexpected error occurred: {e}")
+Run this script once. It will create a subscription in Power BI.
+
+Now, every time that specific dataset refreshes, the Power BI service will send a notification to your 
+Azure Function, triggering your code to run and check for errors. You can monitor the execution and output 
+by going to the Code + Test page of your function and watching the real-time logs at the bottom.

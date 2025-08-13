@@ -1,0 +1,13 @@
+For your specific project, the most robust and flexible solution would be a combination of both:
+
+Use Azure Logic Apps as the orchestrator. It has a native Power BI trigger, 
+so you don't need to set up a webhook manually.
+
+Use Azure Functions to host the specific Python code that gets the access token, 
+checks the refresh history, and parses the detailed errors.
+
+The Logic App calls your Azure Function, and based on the function's output, 
+it can then perform other actions (e.g., send an email, post to Slack, etc.).
+
+This hybrid approach leverages the strengths of both services: the easy, 
+visual orchestration of Logic Apps and the power and flexibility of your custom Python code in Azure Functions.
