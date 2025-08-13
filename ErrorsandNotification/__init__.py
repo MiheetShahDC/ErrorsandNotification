@@ -353,16 +353,32 @@ def get_failed_refresh_history(access_token, dataset_id, top_records, failed_att
     else:
         return False, f"No failed refresh found at index {failed_attempt_index} within the last {top_records} records."
 
-def main(req: func.HttpRequest) -> func.HttpResponse:
-    logging.info('Python HTTP trigger function processed a request.')
+POWER_BI_API_URL = "https://api.powerbi.com/v1.0/myorg"
 
+def main(event: func.EventGridEvent) -> None:
+    """
+    This function is triggered by an Azure Event Grid event, specifically
+    a Power BI dataset refresh completion event. It checks for refresh
+    failures and sends a WhatsApp message with the error details.
+    """
+    logging.info('Python Event Grid trigger function processed an event.')
+    
     try:
+        event_data = event.get_json()
+        logging.info(f"Received Event: {event_data}")
+        
+        # Check if the event is a Power BI dataset refresh failure
+        if event_data.get("datasetRefreshStatus") != "Failure":
+            logging.info("Dataset refresh was successful. No action needed.")
+            return
+
         # Load credentials from the credentials.txt file
         credentials = load_credentials_from_file("credentials.txt")
         if not credentials:
-            return func.HttpResponse("Error: Credentials could not be loaded.", status_code=500)
+            logging.error("Error: Credentials could not be loaded.")
+            return
 
-        # Assign credentials to global variables (or pass them to functions)
+        # Assign credentials to local variables
         TENANT_ID = credentials.get("TENANT_ID")
         CLIENT_ID = credentials.get("CLIENT_ID")
         USERNAME = credentials.get("USERNAME")
@@ -379,21 +395,27 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         # Get the Power BI access token
         access_token = get_access_token_ropc(TENANT_ID, CLIENT_ID, USERNAME, PASSWORD)
         if not access_token:
-            return func.HttpResponse("Error: Failed to acquire Power BI access token.", status_code=500)
+            logging.error("Error: Failed to acquire Power BI access token.")
+            return
 
         # Get the failed refresh history
         if IS_MY_WORKSPACE:
-            failure_found, message_content = get_failed_refresh_history(access_token, DATASET_ID, TOP_RECORDS, FAILED_REFRESH_INDEX)
+            failure_found, message_content = get_failed_refresh_history(
+                access_token, DATASET_ID, TOP_RECORDS, FAILED_REFRESH_INDEX
+            )
         else:
-            failure_found, message_content = get_failed_refresh_history(access_token, DATASET_ID, TOP_RECORDS, FAILED_REFRESH_INDEX, GROUP_ID)
+            failure_found, message_content = get_failed_refresh_history(
+                access_token, DATASET_ID, TOP_RECORDS, FAILED_REFRESH_INDEX, GROUP_ID
+            )
 
         if failure_found:
             # Send the WhatsApp message
-            send_whatsapp_message(message_content, ULTRAMSG_INSTANCE_ID, ULTRAMSG_TOKEN, ULTRAMSG_TO_NUMBER)
-            return func.HttpResponse(f"WhatsApp message sent successfully. Details: {message_content}", status_code=200)
+            send_whatsapp_message(
+                message_content, ULTRAMSG_INSTANCE_ID, ULTRAMSG_TOKEN, ULTRAMSG_TO_NUMBER
+            )
+            logging.info("WhatsApp message sent successfully.")
         else:
-            return func.HttpResponse(f"No failed refresh found to report. Details: {message_content}", status_code=200)
+            logging.info(f"No failed refresh found to report. Details: {message_content}")
             
     except Exception as e:
-        logging.error(f"An error occurred: {e}")
-        return func.HttpResponse(f"An unexpected error occurred: {e}", status_code=500)
+        logging.error(f"An unexpected error occurred: {e}")
